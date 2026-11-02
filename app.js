@@ -29,7 +29,7 @@ const PERMS = [
   {k: 'reports', l: 'التقارير وتنزيل ملف الإكسل', s: 'جرد اليوم وتقرير الشهر.'},
   {k: 'edit', l: 'تعديل الحركات قبل موافقتك', s: 'المبلغ والمادة والتاريخ، ويُسجَّل كل تعديل في السجل.'},
   {k: 'customers', l: 'تعديل بيانات الزبائن', s: 'الاسم والرقم والمنطقة.'},
-  {k: 'messages', l: 'إرسال رسائل واتساب للزبائن', s: 'التذكير وكشف الحساب ووصل الدين والتسديد. تُرسل الرسالة من واتساب هاتفه.'}
+  {k: 'messages', l: 'إرسال رسائل واتساب للزبائن', s: 'التذكير وكشف الحساب ووصل الدين والتسديد، وكشف حساب الشركات والديون الخاصة لمن يراها. تُرسل الرسالة من واتساب هاتفه.'}
 ];
 // what the owner switches on, per staff member, for the notifications on his phone; the approval of his own requests
 // reaches him always. They came after «إشعارات الديون والتسديدات» (perms.notify), which still counts as both until the
@@ -93,7 +93,11 @@ const BOOK = {
         waiting: 'لهذه الشركة حركات بانتظار موافقتك. وافق عليها أو ارفضها أولاً، ثم احذف الشركة.', btn: 'حذف الشركة',
         offline: 'يتطلب حذف الشركة اتصالاً بالإنترنت.', offlineBack: 'تتطلب استعادة الشركة اتصالاً بالإنترنت', gone: 'تم حذف هذه الشركة.',
         late: 'هذه الشركة محذوفة. استعدها من سجل الحركات قبل الموافقة، أو ارفض الحركة.', away: 'هذه الحركة لشركة محذوفة، وتعود معها عند استعادتها من سجل الحركات',
-        already: 'هذه الشركة موجودة في القائمة أصلاً', logRemove: n => `حذف الشركة ${n}`, logRestore: n => `استعاد الشركة ${n}`, was: 'وكان حسابها'}}},
+        already: 'هذه الشركة موجودة في القائمة أصلاً', logRemove: n => `حذف الشركة ${n}`, logRestore: n => `استعاد الشركة ${n}`, was: 'وكان حسابها'},
+      // the WhatsApp statement, worded to the company: what each entry was for them, and what is due each way
+      msg: {head: n => `كشف حساب ${n} لدى ${st.shop.name}`, buy: 'قائمة شراء منكم', paid: 'دفعة مسددة لكم', sell: 'قائمة بيع لكم', recv: 'دفعة مستلمة منكم',
+        openIn: 'رصيد سابق عليكم', openOut: 'رصيد سابق لكم', dueIn: 'الرصيد المستحق عليكم', dueOut: 'الرصيد المستحق لكم', shop: true,
+        noPhone: 'لا يوجد رقم لهذه الشركة، لذا سيطلب منك واتساب اختيار المحادثة بنفسك. يمكنك إضافة رقمها من «تعديل».'}}},
   pv: {id: 'pv', key: 'pid', nameKey: 'pname', col: 'privates', ecol: 'pentries', perm: 'private', tab: 'private', view: 'person',
     types: PV_TYPES, order: ['lend', 'recv', 'borrow', 'repay'], open: {in: 'lend', out: 'borrow'}, invNo: false, icon: 'lock',
     st: bookState(), ui: {q: '', filter: 'all'}, subs: [],
@@ -115,7 +119,11 @@ const BOOK = {
         waiting: 'لهذا الحساب حركات بانتظار موافقتك. وافق عليها أو ارفضها أولاً، ثم احذف الحساب.', btn: 'حذف الحساب',
         offline: 'يتطلب حذف الحساب اتصالاً بالإنترنت.', offlineBack: 'تتطلب استعادة الحساب اتصالاً بالإنترنت', gone: 'تم حذف هذا الحساب.',
         late: 'هذا الحساب محذوف. استعده من سجل الحركات قبل الموافقة، أو ارفض الحركة.', away: 'هذه الحركة لحساب محذوف، وتعود معه عند استعادته من سجل الحركات',
-        already: 'هذا الحساب موجود في القائمة أصلاً', logRemove: n => `حذف حساب ${n} من الديون الخاصة`, logRestore: n => `استعاد حساب ${n} إلى الديون الخاصة`, was: 'وكان رصيده'}}}
+        already: 'هذا الحساب موجود في القائمة أصلاً', logRemove: n => `حذف حساب ${n} من الديون الخاصة`, logRestore: n => `استعاد حساب ${n} إلى الديون الخاصة`, was: 'وكان رصيده'},
+      // personal, so without the shop's name and number
+      msg: {head: n => `كشف حساب ${n}`, lend: 'قرض لك', recv: 'دفعة مستلمة منك', borrow: 'قرض منك', repay: 'دفعة مسددة لك',
+        openIn: 'رصيد سابق عليك', openOut: 'رصيد سابق لك', dueIn: 'الرصيد المستحق عليك', dueOut: 'الرصيد المستحق لك', shop: false,
+        noPhone: 'لا يوجد رقم لهذا الشخص، لذا سيطلب منك واتساب اختيار المحادثة بنفسك. يمكنك إضافة رقمه من «تعديل».'}}}
 };
 const BOOKS = [BOOK.co, BOOK.pv];
 const bookByView = type => BOOKS.find(B => B.view === type) || null;
@@ -694,6 +702,20 @@ function msgStatement(cid, entries){
   L.push('', bt ? `الرصيد المستحق: ${bt}` : 'الحساب مسدد بالكامل.');
   return L.join('\n') + shopTail();
 }
+// a company's or a person's statement: the last ten entries, as the customers' one, then what is due each way
+function bMsgStatement(B, id){
+  const c = party(B, id), M = B.t.msg, list = (bList(B, id) || []).filter(e => e.status === 'approved').sort(sortChrono).slice(-10);
+  const L = [M.head(c.name), ''];
+  for (const e of list) {
+    const d = parseISO(e.date), extra = [];
+    if (e.invNo) extra.push(`رقم ${e.invNo}`);
+    if (e.note && !e.opening) extra.push(e.note);
+    L.push(`${d.getDate()}/${d.getMonth() + 1}  ${e.opening ? (bEffect(e) > 0 ? M.openIn : M.openOut) : M[e.type]} ${amtMsg(e.amount, e.cur)}${extra.length ? ' (' + extra.join('، ') + ')' : ''}`);
+  }
+  const b = bBal(B, id), due = ['IQD', 'USD'].filter(cur => b[cur]).map(cur => `${b[cur] > 0 ? M.dueIn : M.dueOut}: ${amtMsg(b[cur], cur)}`);
+  L.push('', ...(due.length ? due : ['الحساب مسدد بالكامل.']));
+  return L.join('\n') + (M.shop ? shopTail() : '');
+}
 function waPhone(phone){
   let p = toLatin(phone).replace(/\D/g, '');
   if (!p) return '';
@@ -1094,6 +1116,7 @@ function partyScreen(B, id){
     <div class="bal-lines">${lines.length ? lines.join('') : '<span class="settled">الحساب مسدّد بالكامل</span>'}</div>${foot ? `<div class="bal-foot">${foot}</div>` : ''}</section>`;
   h += `<div class="actions quad">${B.order.map(k =>
     `<button class="btn ${B.types[k].inv ? 'btn-debt' : 'btn-pay'}" data-act="new-co-entry" data-type="${k}">${ic(B.types[k].inv ? 'plus' : 'check')}${B.types[k].l}</button>`).join('')}</div>`;
+  if (can.message(u)) h += `<div class="actions"><button class="btn btn-ghost grow" data-act="send-statement" data-b="${B.id}" ${list ? '' : 'disabled'}>${ic('doc')}إرسال كشف الحساب</button></div>`;
   if (!list) return h + `<section class="stack"><div class="sec-h"><h2>كشف الحساب</h2></div>${loadingBox()}</section>`;
   const all = list.filter(e => e.status !== 'deleted');
   const runAfter = new Map(), run = {IQD: 0, USD: 0};
@@ -1783,10 +1806,12 @@ function openSheet(html, onMount){
 function closeSheet(){ $('#sheet-root').innerHTML = ''; document.documentElement.classList.remove('lock'); sheetState = null; }
 const sheetHead = (title, sub) => `<div class="sheet-head"><div class="sheet-tt"><h2 class="sheet-title">${title}</h2>${sub ? `<span class="sheet-sub">${sub}</span>` : ''}</div><button class="iconbtn" data-act="close-sheet" aria-label="إغلاق">${ic('x')}</button></div>`;
 function openMessage(title, cid, text){
-  const c = cust(cid) || {name: '', phone: ''};
+  openMessageTo(title, cust(cid) || {name: '', phone: ''}, text, 'لا يوجد رقم لهذا الزبون، لذا سيطلب منك واتساب اختيار المحادثة بنفسك. يمكنك إضافة رقمه من «تعديل».');
+}
+function openMessageTo(title, c, text, noPhone){
   openSheet(`${sheetHead(esc(title), `إلى ${esc(c.name)}${c.phone ? ` · <span dir="ltr">${esc(c.phone)}</span>` : ''}`)}
     <div class="sheet-body"><div class="bubble" id="msg">${esc(text)}</div>
-    ${c.phone ? '' : `<p class="note">${ic('info')}<span>لا يوجد رقم لهذا الزبون، لذا سيطلب منك واتساب اختيار المحادثة بنفسك. يمكنك إضافة رقمه من «تعديل».</span></p>`}</div>
+    ${c.phone ? '' : `<p class="note">${ic('info')}<span>${noPhone}</span></p>`}</div>
     <div class="sheet-foot"><a class="btn btn-wa grow" href="${esc(waHref(c, text))}" target="_blank" rel="noopener">${ic('wa')}فتح واتساب</a><button class="btn btn-ghost" data-act="copy-msg">${ic('copy')}نسخ</button></div>`);
 }
 const messageFor = (e, b) => e.type === 'debt' ? ['رسالة الدين للزبون', msgDebt(e, b)] : ['وصل التسديد للزبون', msgPay(e, b)];
@@ -2738,7 +2763,12 @@ const A = {
   'reason'(d){ const t = $('#r-reason'); t.value = d.v; t.focus(); },
   'do-reject'(d){ const e = ent(d.id); if (!e) return; const B = bookOf(e); rejectEntry(e, $('#r-reason').value.trim()); closeSheet(); render(); toast(`تم الرفض، ولم تُحتسب على ${B ? B.t.who : 'الزبون'}`); },
   'remind'(){ openMessage('تذكير بالدين', ui.view.id, msgRemind(ui.view.id)); },
-  'send-statement'(){ openMessage('كشف الحساب', ui.view.id, msgStatement(ui.view.id)); },
+  'send-statement'(d){
+    const B = BOOK[d.b];
+    if (!B) { openMessage('كشف الحساب', ui.view.id, msgStatement(ui.view.id)); return; }
+    if (!ui.view || ui.view.type !== B.view || !bList(B, ui.view.id) || !can.message(me())) return;
+    openMessageTo('كشف الحساب', party(B, ui.view.id), bMsgStatement(B, ui.view.id), B.t.msg.noPhone);
+  },
   'copy'(d){ copyText(d.text, 'تم النسخ'); },
   'copy-msg'(){ const el = $('#msg'); copyText(el.textContent, 'تم نسخ الرسالة', el); },
   'close-sheet'(){ closeSheet(); },
