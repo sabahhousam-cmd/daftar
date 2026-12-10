@@ -701,16 +701,12 @@ function msgRemind(cid){
   return L.join('\n') + shopTail();
 }
 // entries: the customer's entries when they are not the open customer's (the «send to all» list fetches them all at once)
-function msgStatement(cid, entries){
-  const c = cust(cid), all = entries || custList(cid) || [], list = all.filter(e => e.status === 'approved').sort(sortChrono).slice(-10);
-  const L = [`كشف حساب ${c.name} لدى ${st.shop.name}`, ''];
-  for (const e of list) { const d = parseISO(e.date), n = custNote(e); L.push(`${d.getDate()}/${d.getMonth() + 1}  ${entryLabel(e)} ${amtMsg(e.amount, e.cur)}${n ? ' (' + n + ')' : ''}`); }
-  const bt = balMsg(entries ? summarize(entries).bal : bal(cid));
-  // the last ten entries need not add up to it: the last line is the whole account, the number the customer goes by
-  L.push('', bt ? `حسابك الكامل: ${bt}` : 'الحساب مسدد بالكامل.');
-  return L.join('\n') + shopTail();
+// the customer needs only his whole account, not the entries behind it (the owner's call)
+function msgStatement(cid){
+  const c = cust(cid), bt = balMsg(bal(cid));
+  return [`كشف حساب ${c.name} لدى ${st.shop.name}`, '', bt ? `حسابك الكامل: ${bt}` : 'الحساب مسدد بالكامل.'].join('\n') + shopTail();
 }
-// a company's or a person's statement: the last ten entries, as the customers' one, then what is due each way
+// a company's or a person's statement: the last ten entries, then what is due each way
 function bMsgStatement(B, id){
   const c = party(B, id), M = B.t.msg, list = (bList(B, id) || []).filter(e => e.status === 'approved').sort(sortChrono).slice(-10);
   const L = [M.head(c.name), ''];
@@ -1960,31 +1956,24 @@ const bulkKey = () => `daftar-bulk-${todayISO()}`;
 function bulkLoad(){ try { return new Set(JSON.parse(localStorage.getItem(bulkKey()) || '[]')); } catch (err) { return new Set(); } }
 function bulkSave(set){ try { localStorage.setItem(bulkKey(), JSON.stringify([...set])); } catch (err) {} }
 async function openBulk(){
-  sheetState = {kind: 'bulk', byC: null, sent: bulkLoad(), phones: {}, err: ''};
-  const s = sheetState;
+  sheetState = {kind: 'bulk', sent: bulkLoad(), phones: {}};
   openSheet(`${sheetHead('إرسال كشف الحساب للجميع', '<span id="bk-sub"></span>')}<div class="sheet-body" id="bk-body"></div><div class="sheet-foot" id="bk-foot"></div>`, renderBulk);
-  try {
-    const byC = {};
-    for (const e of ents(await getDocs(col('entries')))) if (e.status === 'approved') (byC[e.cid] = byC[e.cid] || []).push(e);
-    s.byC = byC;
-  } catch (err) { s.err = 'تعذّر جلب الحسابات. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.'; toastErr(err); }
-  if (sheetState === s) renderBulk();
+  renderBulk();
 }
+// each statement is the whole account alone, so the balances the customers list holds are all it needs
 function bulkRows(){
-  const s = sheetState, out = [];
+  const out = [];
   for (const c of st.customers) {
-    const L = s.byC[c.id] || [], b = summarize(L).bal;
-    if (b.IQD > 0 || b.USD > 0) out.push({c, b, L});
+    const b = bal(c.id);
+    if (b.IQD > 0 || b.USD > 0) out.push({c, b});
   }
   return out;
 }
 const bulkPhone = (s, c) => (s.phones[c.id] !== undefined ? s.phones[c.id] : c.phone) || '';
-const bulkHref = (s, r) => waHref({phone: bulkPhone(s, r.c)}, msgStatement(r.c.id, r.L));
+const bulkHref = (s, r) => waHref({phone: bulkPhone(s, r.c)}, msgStatement(r.c.id));
 function renderBulk(){
   const s = sheetState; if (!s || s.kind !== 'bulk') return;
   const body = $('#bk-body'), foot = $('#bk-foot'), sub = $('#bk-sub'); if (!body || !foot) return;
-  if (s.err) { body.innerHTML = `<div class="warnbox">${ic('alert')}<span>${s.err}</span></div>`; foot.innerHTML = ''; return; }
-  if (!s.byC) { body.innerHTML = loadingBox(); foot.innerHTML = ''; return; }
   const rows = bulkRows(), done = rows.filter(r => s.sent.has(r.c.id)).length, next = rows.find(r => !s.sent.has(r.c.id));
   const canPhone = can.editCustomer(me());
   if (sub) sub.textContent = countAr(rows.length, 'زبون واحد عليه دين', 'زبونان عليهما دين', 'زبائن عليهم دين', 'زبوناً عليهم دين');
@@ -2004,7 +1993,7 @@ function renderBulk(){
     : `<button class="btn btn-ghost grow" data-act="close-sheet">${ic('check')}تم إرسال الكشف للجميع</button>`;
 }
 function bulkSent(cid){
-  const s = sheetState; if (!s || s.kind !== 'bulk' || !s.byC) return;
+  const s = sheetState; if (!s || s.kind !== 'bulk') return;
   const c = cust(cid); if (!c) return;
   const typed = (s.phones[cid] || '').trim();
   if (typed && !c.phone && can.editCustomer(me()) && waPhone(typed)) editCustomer(cid, {phone: typed});
@@ -2013,7 +2002,7 @@ function bulkSent(cid){
   setTimeout(() => { if (sheetState === s) renderBulk(); }, 400);
 }
 function bulkTyped(input){
-  const s = sheetState; if (!s || s.kind !== 'bulk' || !s.byC) return;
+  const s = sheetState; if (!s || s.kind !== 'bulk') return;
   const cid = input.dataset.cid; s.phones[cid] = input.value;
   const r = bulkRows().find(x => x.c.id === cid); if (!r) return;
   document.querySelectorAll(`a[data-bulk="${cid}"]`).forEach(a => { a.href = bulkHref(s, r); });
