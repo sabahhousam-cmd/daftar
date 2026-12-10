@@ -943,14 +943,17 @@ function customersScreen(){
     const pc = pendingCount();
     h += `<button class="notice" data-act="tab" data-tab="approvals"><span class="count">${pc}</span><span class="txt"><b>${countAr(pc, 'حركة واحدة', 'حركتان', 'حركات', 'حركة')} بانتظار موافقتك</b><small>سجّلها الموظفون، وتُحتسب بعد موافقتك</small></span>${ic('back', 'flip')}</button>`;
   }
-  if (u.role === 'owner' && st.custReady && st.customers.length && Date.now() - (st.shop.lastBackupAt || 0) > 7 * 864e5) {
+  const abs = u.role === 'owner' ? autoBackupState() : null;
+  if (abs && !abs.ok && st.custReady && st.customers.length) {
+    h += `<div class="backup">${ic('download')}<span class="txt"><b>توقف النسخ الاحتياطي التلقائي</b><small>${abs.ab ? `آخر نسخة ناجحة ${relDay(isoOf(new Date(abs.ab.at)))}. ` : ''}نزل نسخة إكسل الآن واحفظها.</small></span><button class="btn btn-ghost" data-act="export">تنزيل الآن</button></div>`;
+  } else if (!abs && u.role === 'owner' && st.custReady && st.customers.length && Date.now() - (st.shop.lastBackupAt || 0) > 7 * 864e5) {
     h += `<div class="backup">${ic('download')}<span class="txt"><b>${st.shop.lastBackupAt ? `آخر نسخة احتياطية ${relDay(isoOf(new Date(st.shop.lastBackupAt)))}` : 'لم تنزّل نسخة احتياطية بعد'}</b><small>نزّل نسخة إكسل واحفظها في بريدك الإلكتروني. تستغرق ثوانٍ.</small></span><button class="btn btn-ghost" data-act="export">تنزيل الآن</button></div>`;
   }
   if (can.seeTotals(u) && st.custReady) {
     const t = totals();
     h += `<section class="totals" aria-label="المطلوب من الزبائن">
-      <div class="total"><span class="lbl">المطلوب بالدينار</span><span class="val">${fmtNum(t.IQD, 'IQD')}<small>د.ع</small></span></div>
-      <div class="total"><span class="lbl">المطلوب بالدولار</span><span class="val">${fmtNum(t.USD, 'USD')}<small>$</small></span></div></section>
+      <div class="total"><span class="lbl">المطلوب بالدينار</span><span class="val${fitCls(fmtNum(t.IQD, 'IQD'))}">${fmtNum(t.IQD, 'IQD')}<small>د.ع</small></span></div>
+      <div class="total"><span class="lbl">المطلوب بالدولار</span><span class="val${fitCls(fmtNum(t.USD, 'USD'))}">${fmtNum(t.USD, 'USD')}<small>$</small></span></div></section>
       <div class="meta-line"><span>${t.owed ? countAr(t.owed, 'زبون واحد عليه دين', 'زبونان عليهما دين', 'زبائن عليهم دين', 'زبوناً عليهم دين') : 'لا توجد ديون مفتوحة'}</span>${t.late ? `<span class="late-txt">${countAr(t.late, 'زبون واحد متأخر', 'زبونان متأخران', 'زبائن متأخرين', 'زبوناً متأخراً')}</span>` : ''}</div>`;
   }
   if (showBal && st.custReady && can.message(u) && totals().owed) h += `<button class="btn btn-ghost block" data-act="bulk">${ic('wa')}إرسال كشف الحساب للجميع</button>`;
@@ -999,7 +1002,7 @@ function customerScreen(cid){
   if (c.archived) return `<div class="empty">${ic('trash')}<span>${ACCOUNT.cust.t.gone}</span><button class="btn btn-ghost" data-act="back">رجوع</button></div>`;
   const u = me(), list = custList(cid);
   const b = bal(cid), d = dueInfo(cid), p = list ? pend(cid, list) : pend(cid);
-  let h = `<section class="cust-head"><span class="av lg">${esc(initial(c.name))}</span><div class="info"><h1 class="h1">${esc(c.name)}</h1>${c.note ? `<span class="sub">${esc(c.note)}</span>` : ''}</div>${can.editCustomer(u) ? `<button class="mini" data-act="edit-cust" data-id="${c.id}">${ic('edit')}تعديل</button>` : ''}${can.removeAccount(u) ? `<button class="iconbtn danger" data-act="rm-cust" aria-label="حذف الزبون">${ic('trash')}</button>` : ''}</section>`;
+  let h = `<section class="cust-head${headCls(c.name)}"><span class="av lg">${esc(initial(c.name))}</span><div class="info"><h1 class="h1">${esc(c.name)}</h1>${c.note ? `<span class="sub">${esc(c.note)}</span>` : ''}</div>${can.editCustomer(u) ? `<button class="mini" data-act="edit-cust" data-id="${c.id}">${ic('edit')}تعديل</button>` : ''}${can.removeAccount(u) ? `<button class="iconbtn danger" data-act="rm-cust" aria-label="حذف الزبون">${ic('trash')}</button>` : ''}</section>`;
   if (c.phone) h += `<div class="phone-row"><span class="phone" dir="ltr">${esc(c.phone)}</span><a class="mini" href="tel:${esc(toLatin(c.phone).replace(/[^\d+]/g, ''))}">${ic('phone')}اتصال</a><button class="mini" data-act="copy" data-text="${esc(c.phone)}">${ic('copy')}نسخ</button></div>`;
   const lines = [];
   for (const cur of ['IQD', 'USD']) {
@@ -1082,10 +1085,13 @@ function bListHTML(B){
   }
   return `<div class="list">${rows.map(r => bRow(B, r)).join('')}</div>`;
 }
+// a total's size by its length, so a figure is never cut: 18,645,000 fits a small phone's half width only smaller
+const headCls = name => String(name || '').length > 30 ? ' long xl' : String(name || '').length > 16 ? ' long' : '';
+const fitCls = txt => txt.length > 12 ? ' xs' : txt.length > 9 ? ' sm' : '';
 function totLines(sum, cls){
   const parts = [];
-  if (sum.IQD || !sum.USD) parts.push(`<span class="val ${cls}">${fmtNum(sum.IQD, 'IQD')}<small>د.ع</small></span>`);
-  if (sum.USD) parts.push(`<span class="val ${cls}">${fmtNum(sum.USD, 'USD')}<small>$</small></span>`);
+  if (sum.IQD || !sum.USD) parts.push(`<span class="val ${cls}${fitCls(fmtNum(sum.IQD, 'IQD'))}">${fmtNum(sum.IQD, 'IQD')}<small>د.ع</small></span>`);
+  if (sum.USD) parts.push(`<span class="val ${cls}${fitCls(fmtNum(sum.USD, 'USD'))}">${fmtNum(sum.USD, 'USD')}<small>$</small></span>`);
   return parts.join('');
 }
 function bookScreen(B){
@@ -1108,7 +1114,7 @@ function partyScreen(B, id){
   if (!c) return loadingBox();
   if (c.archived) return `<div class="empty">${ic('trash')}<span>${B.t.rm.gone}</span><button class="btn btn-ghost" data-act="back">رجوع</button></div>`;
   const u = me(), list = bList(B, id), b = bBal(B, id), d = bDueInfo(B, id);
-  let h = `<section class="cust-head"><span class="av lg">${esc(initial(c.name))}</span><div class="info"><h1 class="h1">${esc(c.name)}</h1>${c.note ? `<span class="sub">${esc(c.note)}</span>` : ''}</div>${can.editParty(B, u) ? `<button class="mini" data-act="edit-co" data-b="${B.id}" data-id="${c.id}">${ic('edit')}تعديل</button>` : ''}${can.removeAccount(u) ? `<button class="iconbtn danger" data-act="rm-cust" data-a="${B.id}" aria-label="${B.t.rm.btn}">${ic('trash')}</button>` : ''}</section>`;
+  let h = `<section class="cust-head${headCls(c.name)}"><span class="av lg">${esc(initial(c.name))}</span><div class="info"><h1 class="h1">${esc(c.name)}</h1>${c.note ? `<span class="sub">${esc(c.note)}</span>` : ''}</div>${can.editParty(B, u) ? `<button class="mini" data-act="edit-co" data-b="${B.id}" data-id="${c.id}">${ic('edit')}تعديل</button>` : ''}${can.removeAccount(u) ? `<button class="iconbtn danger" data-act="rm-cust" data-a="${B.id}" aria-label="${B.t.rm.btn}">${ic('trash')}</button>` : ''}</section>`;
   if (c.phone) h += `<div class="phone-row"><span class="phone" dir="ltr">${esc(c.phone)}</span><a class="mini" href="tel:${esc(toLatin(c.phone).replace(/[^\d+]/g, ''))}">${ic('phone')}اتصال</a><button class="mini" data-act="copy" data-text="${esc(c.phone)}">${ic('copy')}نسخ</button></div>`;
   const lines = bBalLines(B, b);
   let foot = '';
@@ -1771,6 +1777,21 @@ async function runPhones(){
 }
 
 /* ---------- more (owner) ---------- */
+// The nightly copy that the notifications script makes in the owner's Google Drive (Backup.gs in that project) records
+// itself in meta/shop: autoBackup on success, autoBackupError on failure. A day and a bit without a new copy means it
+// stopped. The texts carry no diacritics, as the owner asked.
+function autoBackupState(){
+  const ab = st.shop.autoBackup, er = st.shop.autoBackupError;
+  if (!ab && !er) return null;
+  return {ab, er, ok: !!ab && Date.now() - ab.at < 30 * 36e5 && !(er && er.at > ab.at)};
+}
+function autoBackupRow(){
+  const s = autoBackupState(); if (!s) return '';
+  const last = s.ab ? `آخر نسخة ${fmtStamp(s.ab.at)}` : 'لم تنجح أي نسخة بعد';
+  const sub = s.ok ? `كل ليلة في Google Drive، مجلد «نسخ دفتر الديون». ${last}` : `<span class="pill late">متوقف</span> ${last}`;
+  const inner = `<span class="mi">${ic('download')}</span><span class="main"><span class="name">النسخ الاحتياطي التلقائي</span><span class="sub">${sub}</span></span>${ic('back', 'flip')}`;
+  return s.ab && s.ab.folder ? `<a class="row" href="https://drive.google.com/drive/folders/${encodeURIComponent(s.ab.folder)}" target="_blank" rel="noopener">${inner}</a>` : `<div class="row">${inner}</div>`;
+}
 function moreScreen(){
   const team = st.users.filter(u => u.role !== 'owner' && !u.removed), waiting = team.filter(u => !u.active && !u.code).length;
   return `<div class="titlebar"><h1 class="h1">المزيد</h1></div>
@@ -1779,6 +1800,7 @@ function moreScreen(){
       <button class="row" data-act="go" data-v="log"><span class="mi">${ic('list')}</span><span class="main"><span class="name">سجل الحركات</span><span class="sub">كل تسجيل وموافقة ورفض وتعديل وحذف، ومن قام به</span></span>${ic('back', 'flip')}</button>
       <button class="row" data-act="go" data-v="users"><span class="mi">${ic('shield')}</span><span class="main"><span class="name">الموظفون والصلاحيات</span><span class="sub">${waiting ? `<span class="pill wait">${countAr(waiting, 'حساب واحد بانتظار التفعيل', 'حسابان بانتظار التفعيل', 'حسابات بانتظار التفعيل', 'حساباً بانتظار التفعيل')}</span>` : countAr(team.length + 1, 'مستخدم واحد', 'مستخدمان', 'مستخدمين', 'مستخدماً')}</span></span>${ic('back', 'flip')}</button>
       <button class="row" data-act="go" data-v="settings"><span class="mi">${ic('store')}</span><span class="main"><span class="name">إعدادات المحل</span><span class="sub">الاسم والرقم اللذان يظهران في الرسائل</span></span>${ic('back', 'flip')}</button>
+      ${autoBackupRow()}
       <button class="row" data-act="import"><span class="mi">${ic('doc')}</span><span class="main"><span class="name">استيراد من إكسل</span><span class="sub">أرصدة الدفتر الورقي، أو نسخة احتياطية</span></span>${ic('back', 'flip')}</button>
       <button class="row" data-act="phones"><span class="mi">${ic('phone')}</span><span class="main"><span class="name">أرقام الهواتف من إكسل</span><span class="sub">حفظ أرقام الزبائن دون تغيير ديونهم</span></span>${ic('back', 'flip')}</button>
       <button class="row" data-act="reset"><span class="mi danger">${ic('trash')}</span><span class="main"><span class="name">تصفير الدفتر</span><span class="sub">إزالة جميع الزبائن والديون قبل استيراد ملف جديد</span></span>${ic('back', 'flip')}</button>
