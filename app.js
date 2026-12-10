@@ -36,16 +36,18 @@ const PERMS = [
 // owner sets either.
 const NOTIFY_PERMS = [
   {k: 'nPay', l: 'التسديدات', s: 'إشعار بكل تسديد من أي زبون بعد اعتماده.'},
-  {k: 'nDebt', l: 'الديون الجديدة', s: 'إشعار بكل دين جديد على أي زبون بعد اعتماده.'}
+  {k: 'nDebt', l: 'الديون الجديدة', s: 'إشعار بكل دين جديد على أي زبون بعد اعتماده.'},
+  // sent each morning by the notifications script (Late.gs): the customers whose last debt passed 30 days
+  {k: 'nLate', l: 'المتأخرون أكثر من 30 يوما', s: 'إشعار كل صباح بكل زبون مر 30 يوما على آخر دين عليه. يرى المبالغ إذا كانت عنده صلاحية الأرصدة.'}
 ];
-const nPerm = (u, k) => !!u && (u.role === 'owner' || (!!u.perms && (u.perms[k] === true || (u.perms[k] === undefined && u.perms.notify === true))));
-const PERM_SHORT = {balances: 'الأرصدة', totals: 'مجموع الديون', companies: 'الشركات', private: 'الديون الخاصة', reports: 'التقارير', edit: 'تعديل الحركات', customers: 'بيانات الزبائن', messages: 'رسائل الواتساب', notify: 'الإشعارات', nPay: 'إشعار التسديدات', nDebt: 'إشعار الديون الجديدة'};
+const nPerm = (u, k) => !!u && (u.role === 'owner' || (!!u.perms && (u.perms[k] === true || ((k === 'nPay' || k === 'nDebt') && u.perms[k] === undefined && u.perms.notify === true))));
+const PERM_SHORT = {balances: 'الأرصدة', totals: 'مجموع الديون', companies: 'الشركات', private: 'الديون الخاصة', reports: 'التقارير', edit: 'تعديل الحركات', customers: 'بيانات الزبائن', messages: 'رسائل الواتساب', notify: 'الإشعارات', nPay: 'إشعار التسديدات', nDebt: 'إشعار الديون الجديدة', nLate: 'إشعار المتأخرين'};
 const PRESETS = {
-  supervisor: {balances: true, totals: false, companies: false, private: false, reports: true, edit: true, customers: true, messages: false, nPay: false, nDebt: false},
-  staff: {balances: false, totals: false, companies: false, private: false, reports: false, edit: false, customers: false, messages: false, nPay: false, nDebt: false}
+  supervisor: {balances: true, totals: false, companies: false, private: false, reports: true, edit: true, customers: true, messages: false, nPay: false, nDebt: false, nLate: false},
+  staff: {balances: false, totals: false, companies: false, private: false, reports: false, edit: false, customers: false, messages: false, nPay: false, nDebt: false, nLate: false}
 };
 // the database rules take a new staff account only with exactly these five, all off; «totals», «companies»,
-// «private», «nPay» and «nDebt» came later and a missing permission counts as off
+// «private», «nPay», «nDebt» and «nLate» came later and a missing permission counts as off
 const SIGNUP_PERMS = {balances: false, reports: false, edit: false, customers: false, messages: false};
 const OWNER_ONLY = ['الموافقة والرفض', 'حذف الحركات', 'تعديل الأرصدة وحذف الزبائن والشركات والحسابات الخاصة', 'سقف الدين للزبائن', 'تفعيل الموظفين وتحديد صلاحياتهم وإزالة حساباتهم'];
 const CUR = {IQD: 'د.ع', USD: '$'};
@@ -1898,7 +1900,7 @@ function usersScreen(){
   for (const u of st.users.filter(x => x.role === 'owner' || (!x.removed && (x.active || x.code)))) {
     if (u.role === 'owner') { h += `<div class="row" style="cursor:default"><span class="av">${esc(initial(u.name))}</span><span class="main"><span class="name">${esc(u.name)}</span><span class="sub">صاحب الدفتر، ولديه جميع الصلاحيات</span></span><span class="role owner">المدير</span></div>`; continue; }
     const on = PERMS.filter(p => u.perms && u.perms[p.k]);
-    const bell = nPerm(u, 'nPay') || nPerm(u, 'nDebt') ? '<span class="pill off">الإشعارات</span>' : '';
+    const bell = NOTIFY_PERMS.some(p => nPerm(u, p.k)) ? '<span class="pill off">الإشعارات</span>' : '';
     const pills = !u.active ? '<span class="pill late">الحساب موقوف</span>' : on.length || bell ? on.map(p => `<span class="pill ${p.k === 'messages' ? 'ok' : 'off'}">${PERM_SHORT[p.k]}</span>`).join('') + bell : '<span class="pill off">تسجيل فقط</span>';
     h += `<button class="row" data-act="edit-user" data-id="${u.id}"><span class="av">${esc(initial(u.name))}</span><span class="main"><span class="name">${esc(u.name)} <span class="role">${ROLES[u.role]}</span></span><span class="pills">${pills}</span></span>${ic('back', 'flip')}</button>`;
   }
@@ -2539,13 +2541,14 @@ async function fcmToken(){
 async function dropPush(){ try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (err) {} }
 // what this phone will be told, in the account sheet and in its first notification
 function notifyWhat(m){
-  if (m.role === 'owner') return {title: 'إشعارات الموافقات', sub: 'إشعار على هذا الهاتف بكل طلب يحتاج موافقتك.', hello: 'ستصلك هنا الطلبات التي تحتاج موافقتك.'};
+  const late = nPerm(m, 'nLate');
+  if (m.role === 'owner') return {title: 'إشعارات الموافقات', sub: 'إشعار على هذا الهاتف بكل طلب يحتاج موافقتك، وكل صباح بالزبائن المتأخرين أكثر من 30 يوما.', hello: 'ستصلك هنا الطلبات التي تحتاج موافقتك، والزبائن المتأخرون أكثر من 30 يوما كل صباح.'};
   const pay = nPerm(m, 'nPay'), debt = nPerm(m, 'nDebt');
   const what = pay && debt ? 'بكل دين أو تسديد للزبائن بعد اعتماده، وعند قبول طلباتك أو رفضها' : pay ? 'بكل تسديد من الزبائن بعد اعتماده، وعند قبول طلباتك أو رفضها'
     : debt ? 'بكل دين جديد على الزبائن بعد اعتماده، وعند قبول طلباتك أو رفضها' : 'عند قبول طلباتك أو رفضها';
   const hello = pay && debt ? 'ديون الزبائن وتسديداتهم بعد اعتمادها، وقبول طلباتك أو رفضها' : pay ? 'تسديدات الزبائن بعد اعتمادها، وقبول طلباتك أو رفضها'
     : debt ? 'ديون الزبائن الجديدة بعد اعتمادها، وقبول طلباتك أو رفضها' : 'قبول طلباتك أو رفضها';
-  return {title: 'الإشعارات', sub: `إشعار على هذا الهاتف ${what}.`, hello: `ستصلك هنا ${hello}.`};
+  return {title: 'الإشعارات', sub: `إشعار على هذا الهاتف ${what}${late ? '، وكل صباح بالزبائن المتأخرين أكثر من 30 يوما' : ''}.`, hello: `ستصلك هنا ${hello}${late ? '، والزبائن المتأخرون أكثر من 30 يوما كل صباح' : ''}.`};
 }
 function notifyRow(){
   const m = me(); if (!m) return '';
@@ -2651,7 +2654,7 @@ function openTarget(t){
   else if (BOOK[t.go] && t.id) go({tab: BOOK[t.go].tab, view: {type: BOOK[t.go].view, id: t.id}});
   else if (t.go === 'customers') go({tab: 'customers', view: null});
   // «تأخر اكثر من 30 يوم» for several customers at once (Late.gs in the notifications script)
-  else if (t.go === 'aging') go({tab: 'reports', view: null, reportTab: 'aging', agingF: 'all'});
+  else if (t.go === 'aging') go(can.reports(me()) && can.aging(me()) ? {tab: 'reports', view: null, reportTab: 'aging', agingF: 'all'} : {tab: 'customers', view: null});
 }
 
 /* ---------- toast ---------- */
@@ -2952,7 +2955,7 @@ const A = {
     const on = NOTIFY_PERMS.some(p => p.k === d.k) ? !nPerm(u, d.k) : !(u.perms && u.perms[d.k]);
     el.setAttribute('aria-checked', String(on));
     userWrite(u, {[`perms.${d.k}`]: on}, {type: 'user_perm', perm: d.k, on});
-    toast(on ? `مُنح ${u.name} صلاحية «${PERM_SHORT[d.k]}»${d.k === 'nPay' || d.k === 'nDebt' ? '. يفعّل الإشعارات من اسمه أعلى التطبيق على هاتفه' : ''}` : `سُحبت صلاحية «${PERM_SHORT[d.k]}» من ${u.name}`);
+    toast(on ? `مُنح ${u.name} صلاحية «${PERM_SHORT[d.k]}»${NOTIFY_PERMS.some(p => p.k === d.k) ? '. يفعّل الإشعارات من اسمه أعلى التطبيق على هاتفه' : ''}` : `سُحبت صلاحية «${PERM_SHORT[d.k]}» من ${u.name}`);
   },
   'u-preset'(d){
     const u = userById(d.id); if (!u || u.role === 'owner') return;
