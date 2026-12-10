@@ -241,7 +241,7 @@ const st = {
   custEntries: null, myPending: [], myRejected: [], today: null, month: null, monthKey: '', logList: null,
   online: navigator.onLine, inflight: 0
 };
-const ui = {tab: 'customers', view: null, q: '', filter: 'all', reportTab: 'today', monthOffset: 0, scroll: {}, authMode: 'login'};
+const ui = {tab: 'customers', view: null, q: '', filter: 'all', reportTab: 'today', monthOffset: 0, agingF: 'all', scroll: {}, authMode: 'login'};
 let sheetState = null;
 
 const me = () => st.me;
@@ -258,6 +258,8 @@ const can = {
   book: (B, u) => has(u, B.perm),
   editParty: (B, u) => has(u, B.perm) && has(u, 'customers'),
   reports: u => has(u, 'reports'),
+  // the age of the debts shows every customer's open debts and their sum
+  aging: u => has(u, 'totals') && has(u, 'balances'),
   approve: u => !!u && u.role === 'owner',
   // a balance correction is never edited: deleting it puts the balance back, and «تعديل الرصيد» sets it again
   editEntry: (u, e) => !e.adjust && e.status !== 'deleted' && e.status !== 'rejected' && (u.role === 'owner' || (has(u, 'edit') && e.status === 'pending')),
@@ -1167,9 +1169,11 @@ function requestsScreen(){
 function amtsInline(sum){ const parts = []; for (const cur of ['IQD', 'USD']) if (sum[cur]) parts.push(amt(sum[cur], cur)); return parts.length ? parts.join('') : '<span>—</span>'; }
 function cashBlock(sum){ const parts = []; for (const cur of ['IQD', 'USD']) if (sum[cur]) parts.push(`<span>${fmtNum(sum[cur], cur)}<span class="cur">${CUR[cur]}</span></span>`); return parts.length ? parts.join('') : '<span>0<span class="cur">د.ع</span></span>'; }
 function reportsScreen(){
+  const aging = can.aging(me());
+  if (ui.reportTab === 'aging' && !aging) ui.reportTab = 'today';
   let h = `<div class="titlebar"><h1 class="h1">التقارير</h1></div>
-    <div class="seg" role="group" aria-label="نوع التقرير"><button data-act="rtab" data-v="today" aria-pressed="${ui.reportTab === 'today'}">جرد اليوم</button><button data-act="rtab" data-v="month" aria-pressed="${ui.reportTab === 'month'}">الشهر</button></div>`;
-  h += ui.reportTab === 'today' ? todayReport() : monthReport();
+    <div class="seg" role="group" aria-label="نوع التقرير"><button data-act="rtab" data-v="today" aria-pressed="${ui.reportTab === 'today'}">جرد اليوم</button><button data-act="rtab" data-v="month" aria-pressed="${ui.reportTab === 'month'}">الشهر</button>${aging ? `<button data-act="rtab" data-v="aging" aria-pressed="${ui.reportTab === 'aging'}">أعمار الديون</button>` : ''}</div>`;
+  h += ui.reportTab === 'today' ? todayReport() : ui.reportTab === 'aging' ? agingReport() : monthReport();
   h += `<section class="stack"><button class="btn btn-ghost block" data-act="export">${ic('download')}تنزيل نسخة إكسل</button><p class="note">${ic('info')}<span>ملف واحد يضم أرصدة جميع الزبائن وكل الحركات، يمكنك حفظه كنسخة احتياطية أو تسليمه للمحاسب.</span></p></section>`;
   return h;
 }
@@ -1195,6 +1199,100 @@ function todayReport(){
       <div class="kv"><span>الديون المسجّلة</span><span class="vals">${debtN ? `<span>${countAr(debtN, 'حركة واحدة', 'حركتان', 'حركات', 'حركة')}</span>${amtsInline(debt)}` : '<span>—</span>'}</span></div></article>`;
   }
   return h + '</div>';
+}
+/* ---------- the age of open debts ----------
+   Each customer's payments settle his oldest debts first, as summarize() reckons his due date; what is still owed of
+   each debt is a piece with its date and due date. A piece's age counts from its date. An opening balance carried
+   from the paper book has no known age, so it stands apart. Only customers' approved entries count. The texts here
+   carry no diacritics, as the owner asked for everything written from now on. */
+const noMarks = s => String(s).replace(/[ً-ْ]/g, '');
+const AGES = [
+  {k: 'a0', l: 'أقل من شهر', max: 30, bar: ''},
+  {k: 'a1', l: 'من شهر إلى شهرين', chip: 'شهر إلى شهرين', max: 60, bar: ''},
+  {k: 'a2', l: 'من شهرين إلى 3 أشهر', chip: 'شهرين إلى 3 أشهر', max: 90, bar: 'warn'},
+  {k: 'a3', l: 'أكثر من 3 أشهر', max: Infinity, bar: 'over'},
+  {k: 'old', l: 'رصيد سابق من الدفتر الورقي', chip: 'رصيد سابق', bar: 'mute'}
+];
+function openPieces(list){
+  const approved = list.filter(e => e.status === 'approved').sort(sortChrono), out = [];
+  for (const cur of ['IQD', 'USD']) {
+    const L = approved.filter(e => e.cur === cur);
+    let paid = r2(L.filter(e => e.type === 'pay').reduce((s, e) => s + e.amount, 0));
+    for (const e of L) {
+      if (e.type !== 'debt') continue;
+      if (paid >= e.amount) { paid = r2(paid - e.amount); continue; }
+      out.push({cur, amount: r2(e.amount - paid), date: e.date, due: e.due || null, opening: !!e.opening});
+      paid = 0;
+    }
+  }
+  return out;
+}
+function agingRows(){
+  const t = todayISO(), byCid = {}, rows = [];
+  for (const e of st.aging) if (e.cid) (byCid[e.cid] = byCid[e.cid] || []).push(e);
+  for (const c of st.customers) {
+    const L = byCid[c.id]; if (!L) continue;
+    const pieces = openPieces(L); if (!pieces.length) continue;
+    for (const p of pieces) {
+      p.age = Math.max(0, daysBetween(p.date, t));
+      p.bucket = p.opening ? 'old' : AGES.find(a => a.max !== undefined && p.age <= a.max).k;
+      p.late = p.due && p.due < t ? daysBetween(p.due, t) : 0;
+    }
+    const pays = L.filter(e => e.type === 'pay' && !e.opening && !e.adjust).map(e => e.date).sort();
+    // a balance from the paper book is older than anything recorded since, whatever day it was brought in
+    const oldest = pieces.find(p => p.opening) || pieces.reduce((o, p) => !o || p.date < o.date ? p : o, null);
+    rows.push({c, pieces, oldest, late: Math.max(0, ...pieces.map(p => p.late)), lastPay: pays.length ? pays[pays.length - 1] : null});
+  }
+  return rows;
+}
+const zeroSum = () => ({IQD: 0, USD: 0});
+const addPiece = (s, p) => { s[p.cur] = r2(s[p.cur] + p.amount); };
+const atPeople = n => n ? `عند ${countAr(n, 'زبون واحد', 'زبونين', 'زبائن', 'زبونا')}` : 'لا يوجد';
+// dinars first, then dollars: the order of the list, never a sum of the two
+const bySum = (a, b) => (b.IQD - a.IQD) || (b.USD - a.USD);
+function agingReport(){
+  if (!st.aging) return loadingBox();
+  const rows = agingRows();
+  if (!rows.length) return `<div class="empty">${ic('check')}<span>لا توجد ديون مفتوحة.</span></div>`;
+  const tot = zeroSum(), late = zeroSum(), soon = zeroSum(), none = zeroSum(), nLate = new Set(), nSoon = new Set(), nNone = new Set();
+  const by = Object.fromEntries(AGES.map(a => [a.k, {sum: zeroSum(), n: new Set()}]));
+  for (const r of rows) for (const p of r.pieces) {
+    addPiece(tot, p); addPiece(by[p.bucket].sum, p); by[p.bucket].n.add(r.c.id);
+    if (!p.due) { addPiece(none, p); nNone.add(r.c.id); } else if (p.late) { addPiece(late, p); nLate.add(r.c.id); } else { addPiece(soon, p); nSoon.add(r.c.id); }
+  }
+  const stat = (k, sum, n, cls) => `<div class="stat"><span class="k">${k}</span><span class="v${cls ? ' ' + cls : ''}">${amtsInline(sum)}</span><span class="s">${atPeople(n)}</span></div>`;
+  let h = `<p class="lead">يخصم كل تسديد من أقدم ديون الزبون أولا، ويحسب عمر الباقي من كل دين من تاريخ تسجيله. أما الأرصدة المنقولة من الدفتر الورقي فعمرها غير معروف، لذلك تظهر وحدها.</p>
+    <div class="stat-grid">${stat('متأخرة عن موعدها', late, nLate.size, 'owe')}${stat('لم يحن موعدها', soon, nSoon.size)}${stat('بدون موعد تسديد', none, nNone.size)}${stat('مجموع الديون المفتوحة', tot, rows.length)}</div>`;
+  const base = tot.IQD ? 'IQD' : 'USD';
+  h += `<section class="stack"><div class="sec-h"><h2>أعمار الديون</h2></div><div class="list">${AGES.map(a => {
+    const x = by[a.k], pct = tot[base] ? Math.round(x.sum[base] / tot[base] * 100) : 0;
+    return `<button class="age-row" data-act="aging-f" data-f="${a.k}" data-go="1" aria-pressed="${ui.agingF === a.k}">
+      <span class="age-top"><b>${a.l}</b><span class="age-amt">${amtsInline(x.sum)}</span></span>
+      <span class="meter${a.bar ? ' ' + a.bar : ''}"><i style="width:${pct}%"></i></span>
+      <span class="age-sub"><span>${x.n.size ? countAr(x.n.size, 'زبون واحد', 'زبونان', 'زبائن', 'زبونا') : 'لا يوجد'}</span><span>${pct}%</span></span></button>`;
+  }).join('')}</div></section>`;
+  const F = ui.agingF, inF = p => F === 'all' || (F === 'late' ? p.late > 0 : p.bucket === F);
+  const chips = [['all', 'الكل', rows.length], ['late', 'متأخرون', nLate.size], ...AGES.map(a => [a.k, a.chip || a.l, by[a.k].n.size])];
+  const list = rows.filter(r => r.pieces.some(inF)).map(r => { const sum = zeroSum(); for (const p of r.pieces) if (inF(p)) addPiece(sum, p); return Object.assign({sum}, r); });
+  const since = r => r.oldest.opening ? '' : r.oldest.date;
+  if (F === 'all') list.sort((a, b) => since(a) < since(b) ? -1 : since(a) > since(b) ? 1 : bySum(a.sum, b.sum));
+  else if (F === 'late') list.sort((a, b) => (b.late - a.late) || bySum(a.sum, b.sum));
+  else list.sort((a, b) => bySum(a.sum, b.sum));
+  h += `<section class="stack" id="aging-list"><div class="sec-h"><h2>الزبائن</h2><span>${F === 'all' ? 'الأقدم أولا' : F === 'late' ? 'الأكثر تأخيرا أولا' : 'الأكبر مبلغا أولا'}</span></div>
+    <div class="chips wrap" role="group" aria-label="تصفية">${chips.map(([k, l, n]) => `<button class="chip" data-act="aging-f" data-f="${k}" aria-pressed="${F === k}">${l}<span class="n">${n}</span></button>`).join('')}</div>
+    ${list.length ? `<div class="list">${list.map(agingRow).join('')}</div>` : '<div class="empty"><span>لا يوجد زبائن في هذه الفئة.</span></div>'}</section>`;
+  return h;
+}
+function agingRow(r){
+  const t = todayISO(), o = r.oldest, sub = [], pills = [];
+  sub.push(`<span>${o.opening ? 'أقدم دين: رصيد سابق من الدفتر' : o.age ? `أقدم دين قبل ${noMarks(daysAr(o.age))}` : 'أقدم دين: اليوم'}</span>`);
+  const lp = r.lastPay ? Math.max(0, daysBetween(r.lastPay, t)) : null;
+  sub.push(`<span>${lp === null ? 'لم يسدد بعد' : lp === 0 ? 'آخر تسديد اليوم' : `آخر تسديد قبل ${noMarks(daysAr(lp))}`}</span>`);
+  if (r.late) pills.push(`<span class="pill late">متأخر ${noMarks(daysAr(r.late))}</span>`);
+  const lines = ['IQD', 'USD'].filter(cur => r.sum[cur] > 0).map(cur => amt(r.sum[cur], cur, 'owe'));
+  return `<button class="row" data-act="open-cust" data-id="${r.c.id}"><span class="av">${esc(initial(r.c.name))}</span>
+    <span class="main"><span class="name">${esc(r.c.name)}</span><span class="sub">${sub.join('<i class="dot"></i>')}</span>${pills.length ? `<span class="pills">${pills.join('')}</span>` : ''}</span>
+    <span class="bal">${lines.join('')}</span></button>`;
 }
 function monthRange(offset){
   const now = new Date(), ref0 = new Date(now.getFullYear(), now.getMonth() - offset, 1);
@@ -2632,6 +2730,9 @@ function syncView(){
     if (ui.reportTab === 'today') {
       st.today = null;
       viewSubs.push(onSnapshot(query(col('entries'), where('at', '>=', parseISO(todayISO()).getTime())), snap => { st.today = ents(snap); render(); }, onSubErr));
+    } else if (ui.reportTab === 'aging') {
+      st.aging = null;
+      if (can.aging(m)) viewSubs.push(onSnapshot(query(col('entries'), where('status', '==', 'approved')), snap => { st.aging = ents(snap); render(); }, onSubErr));
     } else loadMonth();
   }
 }
@@ -2773,6 +2874,7 @@ const A = {
   'copy-msg'(){ const el = $('#msg'); copyText(el.textContent, 'تم نسخ الرسالة', el); },
   'close-sheet'(){ closeSheet(); },
   'rtab'(d){ ui.reportTab = d.v; render(); },
+  'aging-f'(d){ ui.agingF = d.f; render(); if (d.go) { const el = $('#aging-list'); if (el) el.scrollIntoView({block: 'start', behavior: 'smooth'}); } },
   'month'(d){ ui.monthOffset = Number(d.o); render(); },
   'export'(d, el){ exportExcel(el); },
   'import'(){ if (me().role === 'owner') openImport(); },
