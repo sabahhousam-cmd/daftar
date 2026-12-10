@@ -96,7 +96,7 @@ const BOOK = {
         already: 'هذه الشركة موجودة في القائمة أصلاً', logRemove: n => `حذف الشركة ${n}`, logRestore: n => `استعاد الشركة ${n}`, was: 'وكان حسابها'},
       // the WhatsApp statement, worded to the company: what each entry was for them, and what is due each way
       msg: {head: n => `كشف حساب ${n} لدى ${st.shop.name}`, buy: 'قائمة شراء منكم', paid: 'دفعة مسددة لكم', sell: 'قائمة بيع لكم', recv: 'دفعة مستلمة منكم',
-        openIn: 'رصيد سابق عليكم', openOut: 'رصيد سابق لكم', dueIn: 'الرصيد المستحق عليكم', dueOut: 'الرصيد المستحق لكم', shop: true,
+        openIn: 'دين عليكم', openOut: 'دين لكم', dueIn: 'الرصيد المستحق عليكم', dueOut: 'الرصيد المستحق لكم', shop: true,
         noPhone: 'لا يوجد رقم لهذه الشركة، لذا سيطلب منك واتساب اختيار المحادثة بنفسك. يمكنك إضافة رقمها من «تعديل».'}}},
   pv: {id: 'pv', key: 'pid', nameKey: 'pname', col: 'privates', ecol: 'pentries', perm: 'private', tab: 'private', view: 'person',
     types: PV_TYPES, order: ['lend', 'recv', 'borrow', 'repay'], open: {in: 'lend', out: 'borrow'}, invNo: false, icon: 'lock',
@@ -122,7 +122,7 @@ const BOOK = {
         already: 'هذا الحساب موجود في القائمة أصلاً', logRemove: n => `حذف حساب ${n} من الديون الخاصة`, logRestore: n => `استعاد حساب ${n} إلى الديون الخاصة`, was: 'وكان رصيده'},
       // personal, so without the shop's name and number
       msg: {head: n => `كشف حساب ${n}`, lend: 'قرض لك', recv: 'دفعة مستلمة منك', borrow: 'قرض منك', repay: 'دفعة مسددة لك',
-        openIn: 'رصيد سابق عليك', openOut: 'رصيد سابق لك', dueIn: 'الرصيد المستحق عليك', dueOut: 'الرصيد المستحق لك', shop: false,
+        openIn: 'دين عليك', openOut: 'دين لك', dueIn: 'الرصيد المستحق عليك', dueOut: 'الرصيد المستحق لك', shop: false,
         noPhone: 'لا يوجد رقم لهذا الشخص، لذا سيطلب منك واتساب اختيار المحادثة بنفسك. يمكنك إضافة رقمه من «تعديل».'}}}
 };
 const BOOKS = [BOOK.co, BOOK.pv];
@@ -668,13 +668,14 @@ function userWrite(u, data, logExtra){
 
 /* ---------- WhatsApp messages ---------- */
 function balMsg(b){ const parts = []; for (const cur of ['IQD', 'USD']) if (b[cur] > 0) parts.push(amtMsg(b[cur], cur)); return parts.join(' و '); }
-// an opening balance carries the book page and the owner's own notes (e.g. «لازم تدقيق»), and a balance correction
-// carries the owner's reason: those stay inside the app
-const custNote = e => e.opening ? 'رصيد سابق' : e.adjust ? '' : e.note;
+// an opening balance goes out as a plain debt: its note carries the book page and the owner's own notes (e.g. «لازم
+// تدقيق»), and a balance correction carries the owner's reason: those stay inside the app
+const custNote = e => e.opening || e.adjust ? '' : e.note;
 const shopTail = () => st.shop.phone ? `\nللاستفسار: ${st.shop.phone}` : '';
 function msgDebt(e, b){
   const c = cust(e.cid) || {name: ''};
-  const L = [`مرحباً ${c.name}`, `تم تسجيل دين جديد على حسابك لدى ${st.shop.name}:`];
+  // the paper book's balance is not a new debt
+  const L = [`مرحباً ${c.name}`, e.opening ? `تم تسجيل المبلغ المستحق بذمتك لدى ${st.shop.name}:` : `تم تسجيل دين جديد على حسابك لدى ${st.shop.name}:`];
   if (custNote(e)) L.push(`المادة: ${custNote(e)}`);
   L.push(`المبلغ: ${amtMsg(e.amount, e.cur)}`, `التاريخ: ${fmtDate(e.date, true)}`);
   if (e.due) L.push(`موعد التسديد: ${fmtDate(e.due, true)}`);
