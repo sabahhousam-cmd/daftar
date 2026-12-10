@@ -2650,6 +2650,8 @@ function openTarget(t){
   else if (t.go === 'customer' && t.id) go({tab: 'customers', view: {type: 'customer', id: t.id}});
   else if (BOOK[t.go] && t.id) go({tab: BOOK[t.go].tab, view: {type: BOOK[t.go].view, id: t.id}});
   else if (t.go === 'customers') go({tab: 'customers', view: null});
+  // «تأخر اكثر من 30 يوم» for several customers at once (Late.gs in the notifications script)
+  else if (t.go === 'aging') go({tab: 'reports', view: null, reportTab: 'aging', agingF: 'all'});
 }
 
 /* ---------- toast ---------- */
