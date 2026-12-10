@@ -26,7 +26,7 @@ const PERMS = [
   {k: 'totals', l: 'عرض مجموع الديون', s: 'المجموع أعلى قائمة الزبائن وأعلى صفحتي الشركات والديون الخاصة.'},
   {k: 'companies', l: 'عرض صفحة الشركات', s: 'حسابات الشركات، مع تسجيل قوائم ودفعات تنتظر موافقتك.'},
   {k: 'private', l: 'عرض الديون الخاصة', s: 'حسابات الديون الخاصة، مع تسجيل حركات تنتظر موافقتك.'},
-  {k: 'reports', l: 'التقارير وتنزيل ملف الإكسل', s: 'جرد اليوم وتقرير الشهر.'},
+  {k: 'reports', l: 'التقارير وتنزيل ملف الإكسل', s: 'جرد اليوم وتقرير الشهر. تنزيل ملف الإكسل يحتاج معها صلاحيتي الأرصدة ومجموع الديون، لأن الملف فيه رصيد كل زبون.'},
   {k: 'edit', l: 'تعديل الحركات قبل موافقتك', s: 'المبلغ والمادة والتاريخ، ويُسجَّل كل تعديل في السجل.'},
   {k: 'customers', l: 'تعديل بيانات الزبائن', s: 'الاسم والرقم والمنطقة.'},
   {k: 'messages', l: 'إرسال رسائل واتساب للزبائن', s: 'التذكير وكشف الحساب ووصل الدين والتسديد، وكشف حساب الشركات والديون الخاصة لمن يراها. تُرسل الرسالة من واتساب هاتفه.'}
@@ -262,6 +262,8 @@ const can = {
   reports: u => has(u, 'reports'),
   // the age of the debts shows every customer's open debts and their sum
   aging: u => has(u, 'totals') && has(u, 'balances'),
+  // the Excel file holds every customer's balance, so their total too
+  exportAll: u => has(u, 'reports') && has(u, 'totals') && has(u, 'balances'),
   approve: u => !!u && u.role === 'owner',
   // a balance correction is never edited: deleting it puts the balance back, and «تعديل الرصيد» sets it again
   editEntry: (u, e) => !e.adjust && e.status !== 'deleted' && e.status !== 'rejected' && (u.role === 'owner' || (has(u, 'edit') && e.status === 'pending')),
@@ -704,7 +706,8 @@ function msgStatement(cid, entries){
   const L = [`كشف حساب ${c.name} لدى ${st.shop.name}`, ''];
   for (const e of list) { const d = parseISO(e.date), n = custNote(e); L.push(`${d.getDate()}/${d.getMonth() + 1}  ${entryLabel(e)} ${amtMsg(e.amount, e.cur)}${n ? ' (' + n + ')' : ''}`); }
   const bt = balMsg(entries ? summarize(entries).bal : bal(cid));
-  L.push('', bt ? `الرصيد المستحق: ${bt}` : 'الحساب مسدد بالكامل.');
+  // the last ten entries need not add up to it: the last line is the whole account, the number the customer goes by
+  L.push('', bt ? `حسابك الكامل: ${bt}` : 'الحساب مسدد بالكامل.');
   return L.join('\n') + shopTail();
 }
 // a company's or a person's statement: the last ten entries, as the customers' one, then what is due each way
@@ -1183,7 +1186,7 @@ function reportsScreen(){
   let h = `<div class="titlebar"><h1 class="h1">التقارير</h1></div>
     <div class="seg" role="group" aria-label="نوع التقرير"><button data-act="rtab" data-v="today" aria-pressed="${ui.reportTab === 'today'}">جرد اليوم</button><button data-act="rtab" data-v="month" aria-pressed="${ui.reportTab === 'month'}">الشهر</button>${aging ? `<button data-act="rtab" data-v="aging" aria-pressed="${ui.reportTab === 'aging'}">أعمار الديون</button>` : ''}</div>`;
   h += ui.reportTab === 'today' ? todayReport() : ui.reportTab === 'aging' ? agingReport() : monthReport();
-  h += `<section class="stack"><button class="btn btn-ghost block" data-act="export">${ic('download')}تنزيل نسخة إكسل</button><p class="note">${ic('info')}<span>ملف واحد يضم أرصدة جميع الزبائن وكل الحركات، يمكنك حفظه كنسخة احتياطية أو تسليمه للمحاسب.</span></p></section>`;
+  if (can.exportAll(me())) h += `<section class="stack"><button class="btn btn-ghost block" data-act="export">${ic('download')}تنزيل نسخة إكسل</button><p class="note">${ic('info')}<span>ملف واحد يضم أرصدة جميع الزبائن وكل الحركات، يمكنك حفظه كنسخة احتياطية أو تسليمه للمحاسب.</span></p></section>`;
   return h;
 }
 function todayReport(){
@@ -1327,6 +1330,7 @@ function monthReport(){
     <div class="stat"><span class="k">تسديدات</span><span class="v cred">${amtsInline(pay)}</span></div>
     <div class="stat"><span class="k">عدد الحركات</span><span class="v">${moves.length}</span></div>
     <div class="stat"><span class="k">زبائن جدد</span><span class="v">${newCust}</span></div></div>`;
+  if (!can.seeBalances(me())) return h;
   const top = custRows().filter(r => r.b.IQD > 0 || r.b.USD > 0).sort((a, b) => (b.b.IQD - a.b.IQD) || (b.b.USD - a.b.USD)).slice(0, 5);
   h += `<section class="stack"><div class="sec-h"><h2>أعلى الأرصدة المستحقة حالياً</h2><span>${top.length ? countAr(top.length, 'زبون واحد', 'زبونان', 'زبائن', 'زبوناً') : ''}</span></div>`;
   h += top.length ? `<div class="list">${top.map(r => custRow(r, true)).join('')}</div>` : '<div class="empty"><span>لا توجد ديون مفتوحة.</span></div>';
@@ -2912,7 +2916,7 @@ const A = {
   'rtab'(d){ ui.reportTab = d.v; render(); },
   'aging-f'(d){ ui.agingF = d.f; render(); if (d.go) { const el = $('#aging-list'); if (el) el.scrollIntoView({block: 'start', behavior: 'smooth'}); } },
   'month'(d){ ui.monthOffset = Number(d.o); render(); },
-  'export'(d, el){ exportExcel(el); },
+  'export'(d, el){ if (can.exportAll(me())) exportExcel(el); },
   'import'(){ if (me().role === 'owner') openImport(); },
   'imp-go'(){ runImport(); },
   'reset'(){ if (me().role === 'owner') openReset(); },
